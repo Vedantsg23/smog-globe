@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { airColor, level } from "@/lib/aqi";
+import { airColor, chanceAbove, level } from "@/lib/aqi";
 import { byId, CITIES, type City } from "@/lib/cities";
 import { dayIndex, getCity, isoDay, NO_TWEAK, say, type CityData, type Horizon } from "@/lib/forecast";
 import type { Tweak } from "@/lib/trees";
@@ -24,14 +24,16 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
   const [truth, setTruth] = useState(false);
   const [chapter, setChapter] = useState<Chapter>("now");
   const [picking, setPicking] = useState(false);
+  const [problem, setProblem] = useState("");
   const stage = useRef<StageHandle>(null);
   const last = start.aqi.length - 1;
 
   const choose = useCallback((c: City) => {
     setPicking(false);
-    setCity(c);
-    setChanged(null);
-    getCity(c.id).then((d) => setData(d));
+    getCity(c.id).then(
+      (d) => { setProblem(""); setCity(c); setData(d); setChanged(null); },
+      () => setProblem(`${c.name} didn't load. Check your connection and pick it again.`),
+    );
   }, []);
 
   // a link can name the city and the day
@@ -61,6 +63,7 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
 
   const h = ahead === 0 ? 1 : ahead;
   const mid = data.mid[h - 1][day], low = data.low[h - 1][day], high = data.high[h - 1][day];
+  const odds = mid === null ? 0 : Math.round(10 * chanceAbove(200, low!, mid, high!));
   const real = day + ahead <= last ? data.aqi[day + ahead] : null;
   const today = data.aqi[day];
   const headline = ahead === 0 ? today : mid;
@@ -90,24 +93,28 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
       <div className="show">
         <Stage ref={stage} city={city} aqi={shown} label={`A snow globe of ${city.name} with ${city.place} inside, hazy to AQI ${shown ?? "unknown"}`} />
         <div className="chapters">
-          <section className="chapter first" data-chapter="now" aria-live="polite">
-            <h1>{title}</h1>
-            {headline !== null && (
-              <p className="lead">
-                {ahead === 0 ? (
-                  <>The official AQI was <b>{Math.round(headline)}</b>.</>
-                ) : (
-                  <>AQI <b>{Math.round(headline)}</b>, most likely between {Math.round(low!)} and {Math.round(high!)}.{real !== null && <> It turned out to be {Math.round(real)}.</>}</>
-                )}{" "}
-                {level(headline).feel}
-              </p>
-            )}
+          <section className="chapter" data-chapter="now">
+            <div className="says" aria-live="polite">
+              <h1>{title}</h1>
+              {headline !== null && (
+                <p className="lead">
+                  {ahead === 0 ? (
+                    <>The official AQI was <b>{Math.round(headline)}</b>.</>
+                  ) : (
+                    <>AQI <b>{Math.round(headline)}</b>, most likely between {Math.round(low!)} and {Math.round(high!)}.{real !== null && <> It turned out to be {Math.round(real)}.</>}</>
+                  )}{" "}
+                  {level(headline).feel}
+                  {ahead > 0 && real === null && odds >= 2 && odds <= 8 && <> There is about a {odds} in 10 chance it passes 200, where air counts as poor.</>}
+                </p>
+              )}
+            </div>
             <DayRail data={data} day={day} ahead={ahead} onPick={setAhead} />
             <div className="actions">
               <button className="board-button" onClick={() => setPicking(true)}>Change city</button>
               <button className="plain" onClick={() => stage.current?.shake()}>Shake the globe</button>
               <button className="plain" onClick={() => savePicture(stage.current, city, shown, ahead === 0 ? "measured" : "forecast", when)}>Save a picture</button>
             </div>
+            {problem && <p className="problem" role="alert">{problem}</p>}
             <p className="note">
               {day === last
                 ? `${say.full(last)} is the last day of readings on this site.`

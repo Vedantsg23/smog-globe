@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { IndiaYear } from "@/components/IndiaYear";
 import { Scores, type Accuracy } from "@/components/Scores";
 import { Site } from "@/components/Site";
+import { airColor } from "@/lib/aqi";
 import type { CityData } from "@/lib/forecast";
 
 const read = <T,>(name: string): T => JSON.parse(readFileSync(join(process.cwd(), "public", "data", name), "utf8"));
@@ -10,8 +11,10 @@ const REPO = "https://github.com/Vedantsg23/smog-globe";
 
 export default function Page() {
   const delhi = read<CityData>("city/delhi.json"), scores = read<Accuracy>("accuracy.json");
+  const first = delhi.mid[0].at(-1) ?? 120;
   return (
     <>
+      <style>{`:root{--air:${airColor(first)}}`}</style>
       <header className="top">
         <a className="name" href="/">Smog Globe</a>
         <nav aria-label="Page">

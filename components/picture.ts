@@ -25,9 +25,20 @@ export async function savePicture(stage: StageHandle | null, city: City, aqi: nu
   c.fillText(location.host, size / 2, 1048);
   const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, "image/png"));
   if (!blob) return;
+  const name = `smog-globe-${city.id}.png`;
+  // on a phone, hand it straight to the apps people share pictures with
+  const file = new File([blob], name, { type: "image/png" });
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return; // changed their mind
+    }
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `smog-globe-${city.id}.png`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

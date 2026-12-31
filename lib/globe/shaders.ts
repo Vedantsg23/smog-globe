@@ -131,26 +131,21 @@ uniform sampler3D tNoise;
 uniform mat4 uLightM;
 uniform vec2 uNF;
 uniform vec3 uAir, uBack, uSun, uSunC;
-uniform float uSig, uVeil, uTime, uSwirl, uStir, uEnvTurn, uFrame;
+uniform vec2 uSwirl;                 // cosine and sine of how far the liquid has turned
+uniform float uSig, uVeil, uTime, uStir, uEnvTurn, uFrame;
 ${TONE}
 ${IGN}
 ${ENV}
 ${LENS}
 
-/** a coarse look at the smog towards the sun: gives the wisps a bright and a dark side */
-float puff(vec3 p) {
-  float c = cos(uSwirl), s = sin(uSwirl);
-  vec3 q = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
-  return texture(tNoise, q * 0.42 + vec3(0.0, -uTime * 0.006, uTime * 0.004)).r;
-}
-float smog(vec3 p) {
-  float h = max(p.y + 0.44, 0.0);
-  float c = cos(uSwirl), s = sin(uSwirl);
-  vec3 q = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
-  float a = texture(tNoise, q * 0.42 + vec3(0.0, -uTime * 0.006, uTime * 0.004)).r;
-  float b = texture(tNoise, q * vec3(1.15, 1.6, 1.15) + vec3(a * 0.35, uTime * 0.012, -uTime * 0.01)).r;
-  float wisp = smoothstep(0.24, 0.78, a * 0.6 + b * 0.4);
-  float layer = exp(-h * mix(1.55, 0.35, uStir));
+vec3 turned(vec3 p) { return vec3(uSwirl.x * p.x - uSwirl.y * p.z, p.y, uSwirl.y * p.x + uSwirl.x * p.z); }
+/** the big shapes in the smog, as they drift */
+float puff(vec3 q) { return textureLod(tNoise, q * 0.42 + vec3(0.0, -uTime * 0.006, uTime * 0.004), 0.0).r; }
+/** how thick the smog is, given its big shape here: thickest near the ground, until it is stirred up */
+float smog(vec3 q, float big) {
+  float small = textureLod(tNoise, q * vec3(1.15, 1.6, 1.15) + vec3(big * 0.35, uTime * 0.012, -uTime * 0.01), 0.0).r;
+  float wisp = smoothstep(0.24, 0.78, big * 0.6 + small * 0.4);
+  float layer = exp(-max(q.y + 0.44, 0.0) * mix(1.55, 0.35, uStir));
   return layer * mix(0.16, 2.3, wisp);
 }
 
@@ -185,39 +180,40 @@ void main() {
   float jit = ign(gl_FragCoord.xy + uFrame * 5.588238);
   vec3 T = vec3(1.0), S = vec3(0.0);
   float mu = dot(d, uSun);
-  float phase = 0.72 + 0.55 * pow(0.5 + 0.5 * mu, 3.0);
+  float phase = 0.72 + 0.55 * pow(0.5 + 0.5 * mu, 3.0), sided = smoothstep(0.35, 1.5, uSig);
+  vec3 toSun = turned(uSun) * 0.16;
   for (int i = 0; i < STEPS; i++) {
     vec3 x = uEye + d * (t0 + (float(i) + jit) * dt);
-    float den = uSig * smog(x) + uVeil * 9.0;
+    vec3 q3 = turned(x);
+    float big = puff(q3), den = uSig * smog(q3, big) + uVeil * 9.0;
     vec4 l4 = uLightM * vec4(x, 1.0);
     vec3 ls = l4.xyz * 0.5 + 0.5;
-    float lit = step(ls.z - 0.002, texture(tLight, ls.xy).r);
+    float lit = step(ls.z - 0.002, textureLod(tLight, ls.xy, 0.0).r);
     float bl = dot(x, uSun), out_ = -bl + sqrt(max(bl * bl - dot(x, x) + 1.0, 0.0));
     float tl = uSig * exp(-max(x.y + 0.44, 0.0) * 1.3) * out_ * 0.55;
     float sun = lit * (0.72 * exp(-tl) + 0.28 * exp(-tl * 0.25)) * phase;
-    float side = clamp((puff(x) - puff(x + uSun * 0.16)) * 2.6, -0.42, 0.62) * smoothstep(0.35, 1.5, uSig);
+    // each wisp has a bright side, towards the sun, and a dark one
+    float side = clamp((big - puff(q3 + toSun)) * 2.6, -0.42, 0.62) * sided;
     float sky = 0.56 + 0.20 * smoothstep(-0.44, 0.9, x.y) + side;
     vec3 light = uSunC * sun * 0.42 + sky;
     vec3 a = exp(-den * dt * vec3(0.86, 1.0, 1.22));
     S += T * (1.0 - a) * uAir * light;
     T *= a;
+    if (T.g < 0.015) break;
   }
   col = col * T + S;
 
   // glass: a thick wall at the rim, the room in the front, its window upside down in the back
-  float rim = pow(1.0 - nv, 3.0);
-  float F = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-  col *= 1.0 - 0.30 * smoothstep(0.80, 1.0, r) + 0.0 * rim;
-  vec3 front = min(room(tEnv, reflect(ray, n), uEnvTurn, mix(0.3, 5.0, smoothstep(0.42, 0.08, nv))), vec3(4.0));
-  vec3 inn = refract(ray, n, 0.75);
-  vec3 bp = vPos + inn * (-2.0 * dot(vPos, inn));
-  vec3 bn = -normalize(bp);
-  vec3 bounce = room(tEnv, refract(reflect(inn, bn), normalize(bp) * -1.0, 1.0), uEnvTurn, 1.5);
-  col += min(bounce, vec3(9.0)) * 0.016 * (0.35 + 0.65 * T);
-  float wall = smoothstep(0.985, 1.012, r);
+  col *= 1.0 - 0.30 * smoothstep(0.80, 1.0, r);
+  vec3 in_ = refract(ray, n, 0.75);
+  vec3 behind = vPos - in_ * 2.0 * dot(vPos, in_);
+  vec3 second = room(tEnv, reflect(in_, -normalize(behind)), uEnvTurn, 1.5);
+  col += min(second, vec3(9.0)) * 0.016 * (0.35 + 0.65 * T);
   vec3 edge = uBack * 0.72 + room(tEnv, refract(ray, n, 0.66), uEnvTurn, 3.0) * 0.16;
-  col = mix(col, edge, wall * 0.8);
-  col = col * (1.0 - F) + front * F * mix(0.95, 0.42, smoothstep(0.1, 0.6, F));
+  col = mix(col, edge, smoothstep(0.985, 1.012, r) * 0.8);
+  float F = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+  vec3 first = min(room(tEnv, reflect(ray, n), uEnvTurn, mix(0.3, 5.0, smoothstep(0.42, 0.08, nv))), vec3(4.0));
+  col = col * (1.0 - F) + first * F * mix(0.95, 0.42, smoothstep(0.1, 0.6, F));
 
   col += (ign(gl_FragCoord.yx + 17.0) - 0.5) / 255.0;
   outColor = vec4(toSRGB(tone(col)), 1.0);

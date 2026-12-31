@@ -45,3 +45,15 @@ export function airColor(aqi: number): string {
   const p = parse(c0), q = parse(c1);
   return "#" + p.map((v, k) => Math.round(v + (q[k] - v) * t).toString(16).padStart(2, "0")).join("");
 }
+
+/** The chance of passing a limit, read off the low, middle and high of a forecast. The same sum as
+ *  chance_above in forecaster/evaluate.py, where it is checked against 17 months of real days. */
+export function chanceAbove(limit: number, low: number, mid: number, high: number): number {
+  const t = Math.log(limit), m = Math.log(mid);
+  const spread = Math.max((t > m ? Math.log(high) - m : m - Math.log(low)) / 1.2816, 1e-3);
+  const z = (t - m) / spread / Math.SQRT2, x = Math.abs(z);
+  // erfc, by Abramowitz and Stegun 7.1.26
+  const k = 1 / (1 + 0.3275911 * x);
+  const tail = k * (0.254829592 + k * (-0.284496736 + k * (1.421413741 + k * (-1.453152027 + k * 1.061405429)))) * Math.exp(-x * x);
+  return 0.5 * (z < 0 ? 2 - tail : tail);
+}

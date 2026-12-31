@@ -163,7 +163,7 @@ export class GlobeEngine {
       ...glsl3, vertexShader: S.BALL_VERT, fragmentShader: S.BALL_FRAG, defines: { STEPS: opts.steps ?? 22 },
       uniforms: {
         ...shared, ...view, tCity: { value: this.rt.texture }, tNoise: { value: makeNoise() },
-        uBack: { value: new THREE.Color() }, uSwirl: { value: 0 }, uStir: { value: 0 }, uFrame: { value: 0 },
+        uBack: { value: new THREE.Color() }, uSwirl: { value: new THREE.Vector2(1, 0) }, uStir: { value: 0 }, uFrame: { value: 0 },
       },
     });
     const premultiplied = {
@@ -519,7 +519,7 @@ export class GlobeEngine {
     u.uVeil.value = this.veil;
     (u.uAir.value as THREE.Color).copy(air);
     (u.uBack.value as THREE.Color).copy(air);
-    u.uSwirl.value = this.swirlAngle;
+    (u.uSwirl.value as THREE.Vector2).set(Math.cos(this.swirlAngle), Math.sin(this.swirlAngle));
     u.uStir.value = Math.min(1, this.stir);
     u.uFrame.value = this.opts.still ? 0 : this.frame % 64;
     this.flakeMat.uniforms.uCount.value = L.flakes;

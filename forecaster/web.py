@@ -26,6 +26,19 @@ def whole(values, scale=1):
     return [None if np.isnan(v) else int(round(float(v) * scale)) for v in values]
 
 
+def inputs(x) -> dict:
+    """What the weather sliders start from, given one city and day's features for each horizon.
+    Today's features don't depend on the horizon, so they are kept once."""
+    names = TODAY + AHEAD
+    rows = [[None if np.isnan(v) else int(round(float(v) * SCALE[n])) for n, v in zip(names, row)] for row in x]
+    return {"today": rows[0][: len(TODAY)], "ahead": [r[len(TODAY) :] for r in rows]}
+
+
+def letter(aqi) -> str:
+    """An AQI as one character, in steps of five."""
+    return '"' if np.isnan(aqi) else chr(35 + min(100, int(round(aqi / 5))))
+
+
 def pack_trees(model: lgb.Booster) -> tuple[bytes, dict]:
     """The trees as bytes. For each: the number of splits, then five bytes per split (feature, cut,
     left, right, what to do with a missing value), then two bytes per leaf."""
@@ -82,10 +95,8 @@ def main():
     grid = {k: np.full((3, count, len(names)), np.nan) for k in p}
     for k, v in p.items():
         grid[k][where] = v
-    inputs = np.full((3, count, len(names), len(FEATURES)), np.nan)
-    inputs[where] = d["x"][rows]
-    scales = np.array([SCALE[n] for n in TODAY + AHEAD])
-    cut = len(TODAY)
+    x = np.full((3, count, len(names), len(FEATURES)), np.nan)
+    x[where] = d["x"][rows]
 
     for i, name in SITE_CITIES.items():
         c = names.index(name)
@@ -93,12 +104,8 @@ def main():
             "aqi": whole(table.aqi[name].values[first:]),
             **{k: [whole(grid[k][h - 1, :, c]) for h in HORIZONS] for k in ("low", "mid", "high")},
         })
-        x = inputs[:, :, c, : len(scales)] * scales
-        # today's features don't depend on the horizon
-        dump(WEB / "weather" / f"{i}.json", {
-            "today": [whole(r) for r in x[0, :, :cut]],
-            "ahead": [[whole(r) for r in x[h - 1, :, cut:]] for h in HORIZONS],
-        })
+        by_day = [inputs(x[:, k, c]) for k in range(count)]
+        dump(WEB / "weather" / f"{i}.json", {"today": [r["today"] for r in by_day], "ahead": [[r["ahead"][h - 1] for r in by_day] for h in HORIZONS]})
 
     blob, meta = pack_trees(lgb.Booster(model_file=str(MODELS / "mid.txt")))
     (WEB / "model.bin").write_bytes(blob)
@@ -108,9 +115,8 @@ def main():
         "cities": {i: {"lat": float(table.lat[names.index(n)]), "lon": float(table.lon[names.index(n)]), "swing": swing[n]} for i, n in SITE_CITIES.items()},
     })
 
-    # the map: one character per city and day, AQI in steps of five
+    # the map: one character per city and day
     year = table.aqi.iloc[-365:]
-    letter = lambda v: '"' if np.isnan(v) else chr(35 + min(100, int(round(v / 5))))
     dump(WEB / "year.json", {
         "first": str(year.index[0].date()), "days": len(year),
         "cities": [{"name": n, "lat": float(table.lat[k]), "lon": float(table.lon[k]), "aqi": "".join(letter(v) for v in year[n].values)} for k, n in enumerate(names)],

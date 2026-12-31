@@ -15,7 +15,7 @@ WEATHER = ["wind", "night_wind", "humidity", "temp", "low", "rain", "pressure"]
 
 # what is known on the day the forecast is made
 TODAY = ["level", "change_1d", "change_2d", "vs_3d", "vs_7d", "vs_30d", "vs_usual",
-         "near_level", "near_change", "near_vs_usual", "fine_share", "rain_today"]
+         "near_level", "near_change", "near_vs_usual", "rain_today"]
 # what the weather forecast says about the day being predicted
 AHEAD = ["usual_shift", "wind_change", "night_wind_change", "wind_vs_month", "night_wind_vs_month",
          "humidity", "humidity_change", "temp", "temp_change", "low_change", "rain", "pressure_change",
@@ -29,10 +29,10 @@ class Table:
     """One frame per quantity: days down the side, cities across the top."""
     aqi: pd.DataFrame
     wx: dict
-    pm25: pd.DataFrame
-    pm10: pd.DataFrame
     lat: np.ndarray
     lon: np.ndarray
+    # the weather as it was forecast 1, 2 and 3 days earlier, where that is known
+    issued: dict | None = None
 
     @property
     def days(self): return self.aqi.index
@@ -54,7 +54,7 @@ def load() -> Table:
     lat = np.array([places[c][0] for c in names])
     lon = np.array([places[c][1] for c in names])
     wx = {name: grid(name, after) for name in WEATHER}
-    return Table(grid("aqi", index), fill_from_neighbours(wx, lat, lon), grid("pm25", index), grid("pm10", index), lat, lon)
+    return Table(grid("aqi", index), fill_from_neighbours(wx, lat, lon), lat, lon)
 
 
 def closeness(lat, lon, reach, limit) -> np.ndarray:
@@ -110,18 +110,27 @@ def days_from_diwali(dates: pd.DatetimeIndex) -> np.ndarray:
     return np.clip(nearest, -15, 15)
 
 
-def make_rows(t: Table, horizon: int) -> dict:
-    """All features for one horizon, as arrays of shape (days, cities)."""
+def swing(logs: pd.DataFrame) -> np.ndarray:
+    """How much each city's (log) AQI jumps from day to day, from the learning years only."""
+    return logs.diff().loc[:TUNE_FROM].std().fillna(0.2).values
+
+
+def make_rows(t: Table, horizon: int, usual: np.ndarray | None = None, jumps: np.ndarray | None = None) -> dict:
+    """All features for one horizon, as arrays of shape (days, cities).
+
+    The daily job has no readings from the learning years at hand, so it brings `usual` and `jumps`
+    along, worked out once and saved next to the models."""
     days, n = t.days, len(t.cities)
     logs = np.log(t.aqi.clip(lower=8))
-    usual = usual_level(logs)
+    usual = usual_level(logs) if usual is None else usual
+    jumps = swing(logs) if jumps is None else jumps
     here = pd.DataFrame(usual[days.dayofyear], index=days, columns=t.cities)
     target_days = days + pd.Timedelta(days=horizon)
     w = closeness(t.lat, t.lon, 180, 500)
     odd = logs - here
 
     now = lambda name: t.wx[name].reindex(days)
-    then = lambda name, k=horizon: t.wx[name].shift(-k).reindex(days)
+    then = lambda name, k=horizon: (t.issued[k] if t.issued else t.wx)[name].shift(-k).reindex(days)
     month = lambda frame: frame.rolling(30, min_periods=10).mean()
     wind, night = np.log(now("wind").clip(lower=0.1)), np.log(now("night_wind").clip(lower=0.1))
     wind_then = lambda k=horizon: np.log(then("wind", k).clip(lower=0.1))
@@ -143,7 +152,6 @@ def make_rows(t: Table, horizon: int) -> dict:
         "near_level": around(logs, w) - logs,
         "near_change": around(logs - logs.shift(1), w),
         "near_vs_usual": around(odd, w),
-        "fine_share": np.log(t.pm25 / t.pm10).replace([np.inf, -np.inf], np.nan),
         "rain_today": wet(now("rain")),
         "usual_shift": usual[target_days.dayofyear] - here.values,
         "wind_change": wind_then() - wind,
@@ -165,7 +173,7 @@ def make_rows(t: Table, horizon: int) -> dict:
         "diwali": column(days_from_diwali(target_days)),
         "lat": row(t.lat),
         "lon": row(t.lon),
-        "swing": row(logs.diff().loc[:TUNE_FROM].std().fillna(0.2)),
+        "swing": row(jumps),
     }
     x = np.stack([np.asarray(f[name], np.float32) for name in FEATURES], -1)
     y = (logs.shift(-horizon) - logs).values.astype(np.float32)

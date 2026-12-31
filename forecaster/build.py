@@ -19,11 +19,11 @@ select City as city, Timestamp::timestamp as ts,
   median(case when "AT (°C)" between -25 and 52 and "AT (°C)" <> 0 then "AT (°C)" end)        as temp,
   median(case when "RF (mm)" between 0 and 100 then "RF (mm)" end)                            as rain,
   median(case when "BP (mmHg)" between 480 and 800 then "BP (mmHg)"
-              when "BP (mmHg)" between 850 and 1060 then "BP (mmHg)" * 0.750062 end)          as pressure,
-  avg(case when "PM2.5 (µg/m³)" between 1 and 999 then "PM2.5 (µg/m³)" end)                   as pm25,
-  avg(case when "PM10 (µg/m³)" between 1 and 1500 then "PM10 (µg/m³)" end)                    as pm10
+              when "BP (mmHg)" between 850 and 1060 then "BP (mmHg)" * 0.750062 end)          as pressure
 from {source}
 where Timestamp >= '{start}' and Timestamp < '{end}' and City in (select city from cities)
+  -- two cities are called Aurangabad; the bulletin's number is for the one in Maharashtra
+  and not (City = 'Aurangabad' and "Station Name" like '%BSPCB')
 group by 1, 2
 """
 
@@ -38,9 +38,7 @@ select city, cast(ts + interval 8 hour as date) as day,
   case when count(temp) >= 12 then avg(temp) end                                              as temp,
   case when count(temp) >= 12 then min(temp) end                                              as low,
   case when count(rain) >= 12 then sum(rain) end                                              as rain,
-  avg(pressure)                                                                               as pressure,
-  case when count(pm25) >= 12 then avg(pm25) end                                              as pm25,
-  case when count(pm10) >= 12 then avg(pm10) end                                              as pm10
+  avg(pressure)                                                                               as pressure
 from hours group by 1, 2
 """
 

@@ -8,7 +8,7 @@ import lightgbm as lgb
 import numpy as np
 
 from .config import HORIZONS, MODELS
-from .features import FEATURES, dataset
+from .features import FEATURES, dataset, load, swing, usual_level
 
 SHARED = dict(num_leaves=47, learning_rate=0.09, min_data_in_leaf=200, feature_fraction=0.7, bagging_fraction=0.7,
               bagging_freq=1, lambda_l2=5, max_bin=254, num_threads=2, seed=7, verbose=-1)
@@ -52,6 +52,14 @@ def stretch(d: dict, models: dict, aim=0.80) -> dict:
     return out
 
 
+def save_usual():
+    """What is normal for each city, for the daily job, which doesn't have the learning years."""
+    t = load()
+    logs = np.log(t.aqi.clip(lower=8))
+    whole = lambda v: np.round(v * 5000).astype(np.int16)
+    np.savez_compressed(MODELS / "usual.npz", cities=t.cities, usual=whole(usual_level(logs)), jumps=whole(swing(logs)))
+
+
 if __name__ == "__main__":
     data = dataset()
     print({k: int(data[k].sum()) for k in ("learn", "tune", "test")}, "rows")
@@ -59,6 +67,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     for name, model in trained.items():
         model.save_model(str(MODELS / f"{name}.txt"))
+    save_usual()
     widen = stretch(data, trained)
     (MODELS / "range.json").write_text(json.dumps(widen) + "\n")
     print("range stretched by", widen)

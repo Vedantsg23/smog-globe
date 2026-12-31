@@ -127,6 +127,7 @@ h3 { font-size: 1.375rem; font-weight: 660; font-stretch: 92%; line-height: 1.2;
 .show { position: relative; }
 .stage { position: sticky; top: 0; height: 100svh; z-index: 0; overflow: clip; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+.stage canvas[data-state="flat"] { visibility: hidden; }
 .stage .frame { position: absolute; left: 46%; right: 1%; top: 7%; bottom: 4%; pointer-events: none; }
 .stage .flat { position: absolute; right: 4%; top: 12%; width: 50%; height: 78%; object-fit: contain; }
 .chapters { position: relative; z-index: 1; margin-top: -100svh; pointer-events: none; }

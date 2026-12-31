@@ -1,12 +1,23 @@
 import { airColor, level } from "@/lib/aqi";
 import type { City } from "@/lib/cities";
 import { LATIN } from "@/lib/sign";
-import type { StageHandle } from "./Stage";
+import { stillOf, type StageHandle } from "./Stage";
+
+/** The ready-made picture, laid out like the 3D one. */
+async function still(city: City) {
+  const im = new Image(), cv = document.createElement("canvas");
+  im.src = stillOf(city);
+  await im.decode();
+  cv.width = cv.height = 1080;
+  cv.getContext("2d")!.drawImage(im, 60, -22, 960, 960);
+  return cv;
+}
 
 /** Saves a square picture of the globe with the city, the day and the number on it. */
 export async function savePicture(stage: StageHandle | null, city: City, aqi: number | null, kind: string, when: string) {
-  const size = 1080, globe = stage?.picture(size, { x: 110, y: 8, w: 860, h: 862 });
-  if (!globe || aqi === null) return;
+  const size = 1080;
+  if (aqi === null) return;
+  const globe = stage?.picture(size, { x: 110, y: 8, w: 860, h: 862 }) ?? (await still(city));
   await Promise.all([`800 64px ${LATIN}`, `500 34px ${LATIN}`].map((f) => document.fonts.load(f)));
   const cv = document.createElement("canvas");
   cv.width = cv.height = size;

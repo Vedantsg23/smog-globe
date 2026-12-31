@@ -32,6 +32,8 @@ export function Site({ start, now: made, children }: { start: CityData; now: num
   const [booted, setBooted] = useState(false);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState("");
+  const [flat, setFlat] = useState(false);
+  const noShake = useCallback(() => setFlat(true), []);
   const stage = useRef<StageHandle>(null);
   const last = data.aqi.length - 1, newest = latest(data);
   const day = picked === null ? newest : Math.min(picked, last);
@@ -121,7 +123,7 @@ export function Site({ start, now: made, children }: { start: CityData; now: num
   return (
     <>
       <div className="show">
-        <Stage ref={stage} city={booted ? city : null} aqi={booted ? shown : null} label={`A snow globe of ${city.name} with ${city.place} inside, hazy to AQI ${shown ?? "unknown"}`} />
+        <Stage ref={stage} onFlat={noShake} city={booted ? city : null} aqi={booted ? shown : null} label={`A snow globe of ${city.name} with ${city.place} inside, hazy to AQI ${shown ?? "unknown"}`} />
         <div className="chapters">
           <section className="chapter" data-chapter="now">
             <div className="travel" role="group" aria-label="City">
@@ -145,7 +147,7 @@ export function Site({ start, now: made, children }: { start: CityData; now: num
             </div>
             <DayRail data={data} day={day} ahead={ahead} onPick={setAhead} />
             <div className="actions">
-              <button className="plain" onClick={() => stage.current?.shake()}>Shake the globe</button>
+              {!flat && <button className="plain" onClick={() => stage.current?.shake()}>Shake the globe</button>}
               <button className="plain" onClick={() => savePicture(stage.current, city, shown, ahead === 0 ? "measured" : "forecast", say.long(day + ahead))}>Save a picture</button>
             </div>
             {problem && <p className="problem" role="alert">{problem}</p>}

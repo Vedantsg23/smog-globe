@@ -6,16 +6,20 @@ import { airColor, flakes, haze } from "@/lib/aqi";
 import type { City } from "@/lib/cities";
 import { drawSign } from "@/lib/sign";
 
+/** Every city's globe as a picture, for devices that can't draw it in 3D. */
+export const stillOf = (c: City) => `/stills/${c.id}.webp`;
 export type StageHandle = { shake: () => void; preload: (model: string) => void; picture: (size: number, at: Frame) => HTMLCanvasElement | null };
 
 /** The canvas behind the page. It measures the empty `.frame` box and puts the globe there. */
-export const Stage = forwardRef<StageHandle, { city: City | null; aqi: number | null; label: string }>(function Stage({ city, aqi, label }, ref) {
+export const Stage = forwardRef<StageHandle, { city: City | null; aqi: number | null; label: string; onFlat: () => void }>(function Stage({ city, aqi, label, onFlat }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const engine = useRef<GlobeEngine | null>(null);
   const [state, setState] = useState<"loading" | "empty" | "ready" | "flat">("loading");
   const wake = useRef(() => {});
+  const flat = state === "flat"; // no 3D here: show a picture of the globe instead
+  useEffect(() => { if (flat) onFlat(); }, [flat, onFlat]);
 
   useEffect(() => {
     let gone = false, tidy = () => {};
@@ -40,12 +44,18 @@ export const Stage = forwardRef<StageHandle, { city: City | null; aqi: number | 
         const views = new IntersectionObserver(([x]) => { seen = x.isIntersecting; go(); });
         views.observe(el);
         document.addEventListener("visibilitychange", go);
+        // a phone short of memory can take the 3D away; if it doesn't come back, show the picture
+        const cv = canvas.current;
+        let giveUp = 0;
+        cv.addEventListener("webglcontextlost", () => { giveUp = window.setTimeout(() => !gone && setState("flat"), 2500); });
+        cv.addEventListener("webglcontextrestored", () => clearTimeout(giveUp));
         const motion = (m: DeviceMotionEvent) => {
           const g = m.acceleration;
           if (g && Math.hypot(g.x ?? 0, g.y ?? 0, g.z ?? 0) > 9) e.push(-(g.x ?? 0), g.y ?? 0);
         };
         window.addEventListener("devicemotion", motion);
         tidy = () => {
+          clearTimeout(giveUp);
           sizes.disconnect();
           views.disconnect();
           document.removeEventListener("visibilitychange", go);
@@ -89,8 +99,8 @@ export const Stage = forwardRef<StageHandle, { city: City | null; aqi: number | 
 
   return (
     <div className="stage" ref={wrap}>
-      <canvas ref={canvas} role="img" aria-label={label} data-state={state} />
-      {state === "flat" && <img className="flat" src="/globe.webp" alt={label} />}
+      <canvas ref={canvas} role="img" aria-label={label} aria-hidden={flat || undefined} data-state={state} />
+      {flat && city && <img className="flat" src={stillOf(city)} alt={label} />}
       <div className="frame" ref={frame} aria-hidden />
     </div>
   );

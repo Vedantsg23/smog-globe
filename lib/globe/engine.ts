@@ -115,10 +115,12 @@ export class GlobeEngine {
   private pace = { n: -30, sum: 0, last: 0, done: false };
   private quality = 1;
   private dead = false;
+  private broken = false;
   readonly ready: Promise<void>;
 
   constructor(private canvas: HTMLCanvasElement, private opts: { still?: boolean; maxDpr?: number; steps?: number } = {}) {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }));
+    r.debug.onShaderError = () => { this.broken = true; };
     r.setClearColor(0x000000, 0);
     r.autoClear = false;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -297,6 +299,8 @@ export class GlobeEngine {
     this.signMat.opacity = 1;
     this.signMat.needsUpdate = true;
     this.veilGoal = 0;
+    if (first) this.draw(); // the first picture shows whether this device can run the shaders
+    if (this.broken) { this.stop(); throw new Error("this device can't draw the globe"); }
     this.kick();
   }
 

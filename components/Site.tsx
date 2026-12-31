@@ -23,6 +23,7 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
   const [changed, setChanged] = useState<number | null>(null);
   const [truth, setTruth] = useState(false);
   const [chapter, setChapter] = useState<Chapter>("now");
+  const [booted, setBooted] = useState(false);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState("");
   const stage = useRef<StageHandle>(null);
@@ -33,7 +34,7 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
     getCity(c.id).then(
       (d) => { setProblem(""); setCity(c); setData(d); setChanged(null); },
       () => setProblem(`${c.name} didn't load. Check your connection and pick it again.`),
-    );
+    ).finally(() => setBooted(true));
   }, []);
 
   // a link can name the city and the day
@@ -41,15 +42,17 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
     const q = new URLSearchParams(location.search);
     const c = byId(q.get("city") ?? ""), d = q.get("day");
     if (c && c.id !== "delhi") choose(c);
+    else setBooted(true);
     if (d) setDay(Math.max(0, Math.min(last, dayIndex(d) || last)));
   }, [choose, last]);
   useEffect(() => {
+    if (!booted) return;
     const q = new URLSearchParams();
     if (city.id !== "delhi") q.set("city", city.id);
     if (day !== last) q.set("day", isoDay(day));
     const s = q.toString();
     history.replaceState(null, "", s ? "?" + s : location.pathname);
-  }, [city, day, last]);
+  }, [booted, city, day, last]);
 
   // which chapter is being read decides what the globe shows
   useEffect(() => {
@@ -91,7 +94,7 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
   return (
     <>
       <div className="show">
-        <Stage ref={stage} city={city} aqi={shown} label={`A snow globe of ${city.name} with ${city.place} inside, hazy to AQI ${shown ?? "unknown"}`} />
+        <Stage ref={stage} city={booted ? city : null} aqi={booted ? shown : null} label={`A snow globe of ${city.name} with ${city.place} inside, hazy to AQI ${shown ?? "unknown"}`} />
         <div className="chapters">
           <section className="chapter" data-chapter="now">
             <div className="says" aria-live="polite">

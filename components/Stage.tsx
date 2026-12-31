@@ -9,20 +9,19 @@ import { drawSign } from "@/lib/sign";
 export type StageHandle = { shake: () => void; preload: (model: string) => void; picture: (size: number, at: Frame) => HTMLCanvasElement | null };
 
 /** The canvas behind the page. It measures the empty `.frame` box and puts the globe there. */
-export const Stage = forwardRef<StageHandle, { city: City; aqi: number | null; label: string }>(function Stage({ city, aqi, label }, ref) {
+export const Stage = forwardRef<StageHandle, { city: City | null; aqi: number | null; label: string }>(function Stage({ city, aqi, label }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const engine = useRef<GlobeEngine | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "flat">("loading");
-  const latest = useRef({ city, aqi });
-  latest.current = { city, aqi };
+  const [state, setState] = useState<"loading" | "empty" | "ready" | "flat">("loading");
+  const wake = useRef(() => {});
 
   useEffect(() => {
     let gone = false, tidy = () => {};
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     import("@/lib/globe/engine")
-      .then(async ({ GlobeEngine }) => {
+      .then(({ GlobeEngine }) => {
         if (gone || !canvas.current || !wrap.current || !frame.current) return;
         const phone = matchMedia("(pointer: coarse)").matches;
         const e = new GlobeEngine(canvas.current, { still: calm, maxDpr: 2, steps: phone ? 16 : 24 });
@@ -54,30 +53,29 @@ export const Stage = forwardRef<StageHandle, { city: City; aqi: number | null; l
           e.dispose();
           engine.current = null;
         };
-        const now = latest.current;
-        const v = now.aqi ?? 120;
-        e.setLook({ smog: haze(v), flakes: flakes(v), air: airColor(v) }, true);
-        await e.setCity(now.city.model, await drawSign(now.city));
-        go();
-        if (!gone) setState("ready");
+        wake.current = go;
+        setState("empty");
         (window as unknown as { globe?: GlobeEngine }).globe = e; // for the console: globe.shake()
       })
       .catch(() => !gone && setState("flat"));
     return () => { gone = true; tidy(); };
   }, []);
 
-  const shown = useRef(city.id);
+  // the air first, so the first globe appears in the right haze
   useEffect(() => {
-    if (state !== "ready" || shown.current === city.id) return;
-    shown.current = city.id;
-    let old = false;
-    drawSign(city).then((s) => { if (!old) void engine.current?.setCity(city.model, s); });
-    return () => { old = true; };
-  }, [city, state]);
-
-  useEffect(() => {
-    if (aqi !== null) engine.current?.setLook({ smog: haze(aqi), flakes: flakes(aqi), air: airColor(aqi) });
+    if (aqi !== null) engine.current?.setLook({ smog: haze(aqi), flakes: flakes(aqi), air: airColor(aqi) }, state === "empty");
   }, [aqi, state]);
+
+  const up = state === "empty" || state === "ready";
+  useEffect(() => {
+    if (!up || !city) return;
+    let old = false;
+    drawSign(city)
+      .then((s) => (old ? undefined : engine.current?.setCity(city.model, s)))
+      .then(() => { if (!old) { wake.current(); setState("ready"); } })
+      .catch(() => !old && setState("flat"));
+    return () => { old = true; };
+  }, [city, up]);
 
   useImperativeHandle(ref, () => ({
     shake: () => {

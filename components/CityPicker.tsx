@@ -37,7 +37,7 @@ export function CityPicker({ open, current, onPick, onPeek, onClose }: Props) {
             {found.map((c) => (
               <li key={c.id}>
                 <button className="board" aria-current={c.id === current.id || undefined} onClick={() => onPick(c)} onPointerEnter={() => onPeek(c)}>
-                  <span className="two">
+                  <span className="two" data-wide={(c.local?.length ?? 0) + c.hi.length > 14 || undefined}>
                     {c.local && <span lang="mul" style={{ fontFamily: boardFont(c.script!) }} data-script={c.script}>{c.local}</span>}
                     <span lang="hi" style={{ fontFamily: boardFont("devanagari") }}>{c.hi}</span>
                   </span>

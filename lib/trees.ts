@@ -1,4 +1,4 @@
-import { getJSON, dayDate, dayIndex } from "./forecast.ts";
+import { dayDate, dayIndex, extend, getJSON, getLive } from "./forecast.ts";
 
 /** A change to the weather forecast: wind in doublings, rain in mm, heat in °C. */
 export type Tweak = { wind: number; rain: number; heat: number };
@@ -15,7 +15,7 @@ export type Meta = {
   cities: Record<string, { lat: number; lon: number; swing: number }>;
 };
 /** One city's inputs: a row per day for today's features, and one per horizon for the weather ahead. */
-export type Inputs = { today: (number | null)[][]; ahead: (number | null)[][][] };
+export type Inputs = { today: ((number | null)[] | null)[]; ahead: ((number | null)[] | null)[][] };
 type Tree = { feature: Uint8Array; cut: Uint8Array; left: Int8Array; right: Int8Array; nan: Uint8Array; leaf: Float32Array };
 
 /** The trained trees, run in the browser exactly as LightGBM runs them. */
@@ -81,8 +81,8 @@ export class Model {
   /** The features of one city, day and horizon, with the weather changed as asked. */
   row(city: string, inputs: Inputs, day: number, horizon: number, tweak: Tweak): Float64Array {
     const { meta, at } = this, x = new Float64Array(this.names.length).fill(NaN);
-    const fill = (names: string[], values: (number | null)[], from: number) =>
-      names.forEach((n, i) => { const v = values[i]; if (v !== null) x[from + i] = v / meta.scale[n]; });
+    const fill = (names: string[], values: (number | null)[] | null, from: number) =>
+      names.forEach((n, i) => { const v = values?.[i] ?? null; if (v !== null) x[from + i] = v / meta.scale[n]; });
     fill(meta.today, inputs.today[day], 0);
     fill(meta.ahead, inputs.ahead[horizon - 1][day], meta.today.length);
     const target = dayDate(day + horizon);
@@ -122,4 +122,6 @@ export const getModel = () => {
   model.catch(() => (model = null));
   return model;
 };
-export const getInputs = (city: string) => getJSON<Inputs>(`/data/weather/${city}.json`);
+export const getInputs = (city: string): Promise<Inputs> =>
+  Promise.all([getJSON<Inputs>(`/data/weather/${city}.json`), getLive(city)]).then(([old, live]) =>
+    live ? { today: extend(old.today, live, (d) => d.today), ahead: old.ahead.map((a, h) => extend(a, live, (d) => d.ahead[h])) } : old);

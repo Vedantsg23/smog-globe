@@ -42,7 +42,7 @@ export function LookBack({ city, data, day, ahead, truth, onDay, onAhead, onTrut
 
   const months = useMemo(() => {
     const out: { i: number; label: string }[] = [];
-    for (let i = 0; i < n; i++) if (dayDate(i).getUTCDate() === 1 && dayDate(i).getUTCMonth() % 2 === 0) out.push({ i, label: say.month(i) + (dayDate(i).getUTCMonth() === 0 ? " 2026" : "") });
+    for (let i = 0; i < n; i++) if (dayDate(i).getUTCDate() === 1 && dayDate(i).getUTCMonth() % 2 === 0) out.push({ i, label: say.month(i) + (dayDate(i).getUTCMonth() === 0 ? " " + dayDate(i).getUTCFullYear() : "") });
     return out;
   }, [n]);
 
@@ -73,7 +73,7 @@ export function LookBack({ city, data, day, ahead, truth, onDay, onAhead, onTrut
   return (
     <>
       <h2>Check its past forecasts</h2>
-      <p>These 17 months were kept away from the model while it learned. Pick any day in {city.name} and see how it did.</p>
+      <p>The model never saw a day after June 2025 while it learned. Pick any since then in {city.name} and see how it did.</p>
       <div className="seg" role="group" aria-label="How far ahead">
         {([1, 2, 3] as Horizon[]).map((h) => (
           <button key={h} aria-pressed={h === ahead} onClick={() => { onAhead(h); onDay(Math.max(0, target - h)); }}>{h === 1 ? "1 day ahead" : `${h} days ahead`}</button>

@@ -4,14 +4,31 @@ import { IndiaYear } from "@/components/IndiaYear";
 import { Scores, type Accuracy } from "@/components/Scores";
 import { Site } from "@/components/Site";
 import { airColor } from "@/lib/aqi";
-import type { CityData } from "@/lib/forecast";
+import { join as extend, latest, todayIndex, type CityData, type Live } from "@/lib/forecast";
+import { SAVED } from "@/lib/source";
 
 const read = <T,>(name: string): T => JSON.parse(readFileSync(join(process.cwd(), "public", "data", name), "utf8"));
 const REPO = "https://github.com/Vedantsg23/smog-globe";
 
-export default function Page() {
-  const delhi = read<CityData>("city/delhi.json"), scores = read<Accuracy>("accuracy.json");
-  const first = delhi.mid[0].at(-1) ?? 120;
+/** The page is made again when it is older than five minutes and someone asks for it. */
+export const revalidate = 300;
+
+/** Delhi's live days, so that the page opens on the newest reading. */
+async function newest(): Promise<Live | null> {
+  try {
+    const saved = await fetch(SAVED + "delhi.json", { signal: AbortSignal.timeout(8000) });
+    if (!saved.ok) throw new Error(`GitHub answered ${saved.status}`);
+    return (await saved.json()) as Live;
+  } catch (e) {
+    if (process.env.NEXT_PHASE !== "phase-production-build") throw e; // the last good page stays up
+    return null;
+  }
+}
+
+export default async function Page() {
+  const delhi = extend(read<CityData>("city/delhi.json"), await newest()), scores = read<Accuracy>("accuracy.json");
+  const again = read<{ cities: number; measured: { miss: number[] }; issued: { miss: number[] } }>("issued.json");
+  const first = delhi.mid[0][latest(delhi)] ?? 120;
   return (
     <>
       <style>{`:root{--air:${airColor(first)}}`}</style>
@@ -24,7 +41,7 @@ export default function Page() {
         </nav>
       </header>
       <main>
-        <Site start={delhi}>
+        <Site start={delhi} now={todayIndex()}>
           <div className="sheet">
             <section id="year">
               <IndiaYear />
@@ -34,6 +51,7 @@ export default function Page() {
               <h2>How close does it get?</h2>
               <p className="intro">Tested on July 2025 to November 2026, {scores.rows.toLocaleString("en-IN")} forecasts for days the model had never seen.</p>
               <Scores data={scores} />
+              <p className="aside">The weather in this test is what the stations measured, made as wrong as a forecast usually is. Repeated for {again.cities} of the cities with the weather forecasts that were really issued, tomorrow’s average miss was {again.issued.miss[0].toFixed(1)} points instead of {again.measured.miss[0].toFixed(1)}.</p>
             </section>
 
             <section id="how">
@@ -41,11 +59,11 @@ export default function Page() {
               <ol className="steps">
                 <li>
                   <h3>It reads the air</h3>
-                  <p>Every afternoon at 4, India’s Central Pollution Control Board publishes an AQI for each city. The model grew up on those numbers and on 31 million hourly readings from 512 stations, going back to 2018.</p>
+                  <p>Every afternoon at 4, India’s Central Pollution Control Board publishes an AQI for each city. The model grew up on those numbers, from 2018 on. A small program reads the new ones the same evening and forecasts all over again.</p>
                 </li>
                 <li>
                   <h3>It reads the weather</h3>
-                  <p>Wind, rain, heat, humidity and pressure for the days ahead, plus what cities within 500 km are breathing today. Smog drifts, so one city’s bad day is often a warning for the next.</p>
+                  <p>Wind, rain, heat, humidity and pressure for the days ahead. What they do to smog it learned from 31 million hourly readings of 512 stations. It also looks at what cities within 500 km are breathing today: smog drifts, so one city’s bad day is often a warning for the next.</p>
                 </li>
                 <li>
                   <h3>It grows decision trees</h3>
@@ -61,7 +79,6 @@ export default function Page() {
             <section id="limits">
               <h2>What it can’t do</h2>
               <ul className="limits">
-                <li>The weather it was tested with is what the stations measured, made as wrong as a real forecast usually is. With real weather forecasts the results could differ a little.</li>
                 <li>It can’t see a fire, a festival night or a dust storm coming unless the weather or the season hints at it.</li>
                 <li>One AQI stands for a whole city. The air on your street can be much better or worse.</li>
                 <li>It is a student project. For health decisions, follow CPCB and local advice.</li>
@@ -72,7 +89,7 @@ export default function Page() {
       </main>
       <footer>
         <p>Made by <a href="https://vedant-gadage.vercel.app">Vedant Gadage</a>. The <a href={REPO}>code, the model and the 3D cities</a> are on GitHub.</p>
-        <p>Readings come from the Central Pollution Control Board, collected by <a href="https://github.com/Vonter/india-cpcb-aqi">Vonter/india-cpcb-aqi</a> under the Open Database License. The lettering is Anek by Ek Type.</p>
+        <p>Readings come from the <a href="https://cpcb.gov.in">Central Pollution Control Board</a> and the state boards that run the stations. Those up to November 2026 were collected by <a href="https://github.com/Vonter/india-cpcb-aqi">Vonter/india-cpcb-aqi</a> under the Open Database License. Weather forecasts by <a href="https://open-meteo.com">Open-Meteo</a>, CC BY 4.0. The lettering is Anek by Ek Type.</p>
       </footer>
     </>
   );

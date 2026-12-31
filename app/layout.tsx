@@ -3,7 +3,7 @@ import "./globals.css";
 import type { Metadata, Viewport } from "next";
 
 const title = "Smog Globe: tomorrow's air in India's cities";
-const description = "A 3D snow globe filled with the air your city is forecast to breathe. Predicts the official AQI of 40 Indian cities for the next three days.";
+const description = "A 3D snow globe filled with the air your city is forecast to breathe. A new forecast every evening for 40 Indian cities, three days ahead.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://smog-globe.vercel.app"),

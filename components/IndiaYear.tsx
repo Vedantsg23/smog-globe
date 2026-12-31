@@ -66,7 +66,7 @@ export function IndiaYear() {
     const near = new IntersectionObserver(([x]) => {
       if (!x.isIntersecting) return;
       near.disconnect();
-      getJSON<Year>("/data/year.json").then(setYear).catch(() => {});
+      getJSON<Year>("/live/india.json", 5).catch(() => getJSON<Year>("/data/year.json")).then(setYear, () => {});
     }, { rootMargin: "800px" });
     const inView = new IntersectionObserver(([x]) => {
       if (x.isIntersecting && !started.current && !calm) { started.current = true; setPlaying(true); }
@@ -159,7 +159,8 @@ export function IndiaYear() {
   }, [year, day]);
 
   const d = Math.round(day);
-  const date = year ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.parse(year.first) + d * 864e5)) : "";
+  const name = (i: number) => (year ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.parse(year.first) + i * 864e5)).replaceAll(" ", "\u00a0") : "");
+  const date = name(d);
   const read_ = year?.cities.map((c) => read(c, d)).filter((v): v is number => v !== null) ?? [];
   const bad = read_.filter((v) => v > 200).length;
 
@@ -182,7 +183,7 @@ export function IndiaYear() {
       </div>
       <div className="india-side">
         <h2>One year of air over India</h2>
-        <p>Every reading from {year?.cities.length ?? 206} cities, 1 December 2025 to 30 November 2026.</p>
+        <p>Every reading from {year?.cities.length ?? 206} cities{year && `, ${name(0)} to ${name(year.days - 1)}`}.</p>
         <p className="big-date">{date || "Loading the year"}</p>
         <p>{year ? <><b>{bad}</b> of {read_.length} cities had poor air or worse, an AQI above 200.</> : " "}</p>
         <input type="range" min={0} max={(year?.days ?? 365) - 1} value={d} aria-label="Day of the year" aria-valuetext={date} disabled={!year}

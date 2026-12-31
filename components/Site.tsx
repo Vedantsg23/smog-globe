@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { airColor, chanceAbove, level } from "@/lib/aqi";
 import { byId, CITIES, type City } from "@/lib/cities";
-import { dayIndex, getCity, isoDay, NO_TWEAK, say, type CityData, type Horizon } from "@/lib/forecast";
+import { dayIndex, getCity, isoDay, latest, NO_TWEAK, say, todayIndex, type CityData, type Horizon } from "@/lib/forecast";
 import type { Tweak } from "@/lib/trees";
 import { CityPicker } from "./CityPicker";
 import { DayRail } from "./DayRail";
@@ -13,12 +13,18 @@ import { Stage, type StageHandle } from "./Stage";
 import { WeatherLab } from "./WeatherLab";
 
 type Chapter = "now" | "weather" | "past";
+/** What to open with: of the three days after a reading, the first that isn't over yet. If they all
+ *  are, the reading itself. */
+const next = (day: number, now: number) => (now - day > 3 ? 0 : Math.max(1, now - day)) as Horizon;
 
-export function Site({ start, children }: { start: CityData; children: React.ReactNode }) {
+/** `now` is today's date when the page was made. The device's own clock corrects it. */
+export function Site({ start, now: made, children }: { start: CityData; now: number; children: React.ReactNode }) {
   const [city, setCity] = useState<City>(CITIES[0]);
   const [data, setData] = useState<CityData>(start);
-  const [day, setDay] = useState(start.aqi.length - 1);
-  const [ahead, setAhead] = useState<Horizon>(1);
+  // null follows the newest reading, whichever day that is for the city
+  const [picked, setDay] = useState<number | null>(null);
+  const [now, setNow] = useState(made);
+  const [chosen, setAhead] = useState<Horizon | null>(null);
   const [tweak, setTweak] = useState<Tweak>(NO_TWEAK);
   const [changed, setChanged] = useState<number | null>(null);
   const [truth, setTruth] = useState(false);
@@ -27,12 +33,14 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState("");
   const stage = useRef<StageHandle>(null);
-  const last = start.aqi.length - 1;
+  const last = data.aqi.length - 1, newest = latest(data);
+  const day = picked === null ? newest : Math.min(picked, last);
+  const ahead = chosen ?? (picked === null ? next(day, now) : 1);
 
   const choose = useCallback((c: City) => {
     setPicking(false);
     getCity(c.id).then(
-      (d) => { setProblem(""); setCity(c); setData(d); setChanged(null); },
+      (d) => { setProblem(""); setCity(c); setData(d); setChanged(null); setNow(todayIndex()); },
       () => setProblem(`${c.name} didn't load. Check your connection and pick it again.`),
     ).finally(() => setBooted(true));
   }, []);
@@ -40,19 +48,31 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
   // a link can name the city and the day
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    const c = byId(q.get("city") ?? ""), d = q.get("day");
+    const c = byId(q.get("city") ?? ""), d = dayIndex(q.get("day") ?? "");
     if (c && c.id !== "delhi") choose(c);
     else setBooted(true);
-    if (d) setDay(Math.max(0, Math.min(last, dayIndex(d) || last)));
-  }, [choose, last]);
+    if (d >= 0) setDay(d);
+  }, [choose]);
+  // the page may be older than the newest reading, and so may a tab that was left open
+  useEffect(() => {
+    let old = false;
+    const look = () => {
+      if (document.hidden) return;
+      setNow(todayIndex());
+      getCity(city.id).then((d) => { if (!old && d.live) setData(d); }, () => {});
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => { old = true; document.removeEventListener("visibilitychange", look); };
+  }, [city]);
   useEffect(() => {
     if (!booted) return;
     const q = new URLSearchParams();
     if (city.id !== "delhi") q.set("city", city.id);
-    if (day !== last) q.set("day", isoDay(day));
+    if (picked !== null) q.set("day", isoDay(picked));
     const s = q.toString();
     history.replaceState(null, "", s ? "?" + s : location.pathname);
-  }, [booted, city, day, last]);
+  }, [booted, city, picked]);
 
   // which chapter is being read decides what the globe shows
   useEffect(() => {
@@ -83,13 +103,13 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", air);
   }, [air]);
 
-  const when = say.long(day + ahead);
+  const when = say.when(day + ahead, now), facts = data.live?.[day];
   const title =
     headline === null
-      ? `No reading for ${city.name} on ${when}.`
+      ? `No reading for ${city.name} ${when}.`
       : ahead === 0
-        ? `${city.name} had ${level(headline).air.toLowerCase()} on ${when}.`
-        : `${level(headline).air} expected in ${city.name} on ${when}.`;
+        ? `${city.name} ${day === now ? "has" : "had"} ${level(headline).air.toLowerCase()} ${when}.`
+        : `${level(headline).air} expected in ${city.name} ${when}.`;
 
   return (
     <>
@@ -102,7 +122,7 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
               {headline !== null && (
                 <p className="lead">
                   {ahead === 0 ? (
-                    <>The official AQI was <b>{Math.round(headline)}</b>.</>
+                    <>The official AQI {day === now ? "is" : "was"} <b>{Math.round(headline)}</b>{facts && `, driven by ${facts.main.replace(/, ([^,]+)$/, " and $1")}. ${facts.stations} of ${facts.of} stations took part`}.</>
                   ) : (
                     <>AQI <b>{Math.round(headline)}</b>, most likely between {Math.round(low!)} and {Math.round(high!)}.{real !== null && <> It turned out to be {Math.round(real)}.</>}</>
                   )}{" "}
@@ -115,13 +135,19 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
             <div className="actions">
               <button className="board-button" onClick={() => setPicking(true)}>Change city</button>
               <button className="plain" onClick={() => stage.current?.shake()}>Shake the globe</button>
-              <button className="plain" onClick={() => savePicture(stage.current, city, shown, ahead === 0 ? "measured" : "forecast", when)}>Save a picture</button>
+              <button className="plain" onClick={() => savePicture(stage.current, city, shown, ahead === 0 ? "measured" : "forecast", say.long(day + ahead))}>Save a picture</button>
             </div>
             {problem && <p className="problem" role="alert">{problem}</p>}
             <p className="note">
-              {day === last
-                ? `${say.full(last)} is the last day of readings on this site.`
-                : <>You are looking back at {say.full(day)}. <button className="link" onClick={() => setDay(last)}>Go to the latest day</button></>}
+              {!data.live ? (
+                <>The live readings didn’t load, so this stops at {say.full(last)}. <button className="link" onClick={() => choose(city)}>Try again</button></>
+              ) : day !== newest ? (
+                <>You are looking back at {say.full(day)}. <button className="link" onClick={() => setDay(null)}>Go to the latest day</button></>
+              ) : newest < last ? (
+                `The newest reading for ${city.name} is from ${say.long(newest)}. CPCB has had too little data from its stations since.`
+              ) : (
+                `The newest reading is from ${say.long(newest)}, 4 pm. ${now - newest > 1 ? "No new one has come in since." : "A new one comes every evening."}`
+              )}
             </p>
           </section>
 
@@ -130,7 +156,7 @@ export function Site({ start, children }: { start: CityData; children: React.Rea
           </section>
 
           <section className="chapter" data-chapter="past" id="past">
-            <LookBack city={city} data={data} day={day} ahead={h} onDay={setDay} onAhead={setAhead} truth={truth} onTruth={setTruth} />
+            <LookBack city={city} data={data} day={day} ahead={h} onDay={(d) => setDay(d === newest ? null : d)} onAhead={setAhead} truth={truth} onTruth={setTruth} />
           </section>
         </div>
       </div>

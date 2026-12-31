@@ -1,0 +1,33 @@
+import { airColor, level } from "@/lib/aqi";
+import type { City } from "@/lib/cities";
+import { LATIN } from "@/lib/sign";
+import type { StageHandle } from "./Stage";
+
+/** Saves a square picture of the globe with the city, the day and the number on it. */
+export async function savePicture(stage: StageHandle | null, city: City, aqi: number | null, kind: string, when: string) {
+  const size = 1080, globe = stage?.picture(size, { x: 110, y: 8, w: 860, h: 862 });
+  if (!globe || aqi === null) return;
+  await Promise.all([`800 64px ${LATIN}`, `500 34px ${LATIN}`].map((f) => document.fonts.load(f)));
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = size;
+  const c = cv.getContext("2d")!;
+  c.fillStyle = airColor(aqi);
+  c.fillRect(0, 0, size, size);
+  c.drawImage(globe, 0, 0);
+  c.fillStyle = "#15130f";
+  c.textAlign = "center";
+  c.font = `800 64px ${LATIN}`;
+  c.fillText(`${level(aqi).air}, AQI ${Math.round(aqi)}`, size / 2, 950);
+  c.font = `500 34px ${LATIN}`;
+  c.fillText(`${city.name}, ${when} (${kind})`, size / 2, 1004);
+  c.font = `500 26px ${LATIN}`;
+  c.globalAlpha = 0.75;
+  c.fillText(location.host, size / 2, 1048);
+  const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, "image/png"));
+  if (!blob) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `smog-globe-${city.id}.png`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}

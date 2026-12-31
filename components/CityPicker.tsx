@@ -1,0 +1,55 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { CITIES, type City } from "@/lib/cities";
+import { boardFont } from "@/lib/sign";
+
+type Props = { open: boolean; current: City; onPick: (c: City) => void; onPeek: (c: City) => void; onClose: () => void };
+
+/** A wall of station boards. */
+export function CityPicker({ open, current, onPick, onPeek, onClose }: Props) {
+  const box = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const d = box.current!;
+    if (open && !d.open) {
+      setText("");
+      d.showModal();
+      // on a phone, don't let the keyboard jump up over the boards
+      if (matchMedia("(pointer: coarse)").matches) heading.current?.focus();
+    }
+    if (!open && d.open) d.close();
+  }, [open]);
+  const q = text.trim().toLowerCase();
+  const found = CITIES.filter((c) => !q || [c.name, c.hi, c.local ?? "", c.state].some((s) => s.toLowerCase().includes(q)));
+  return (
+    <dialog ref={box} className="picker" aria-label="Choose a city" onClose={onClose} onClick={(e) => e.target === box.current && onClose()}>
+      <div className="picker-in">
+        <header>
+          <h2 ref={heading} tabIndex={-1}>Where to?</h2>
+          <input type="search" placeholder="City or state" aria-label="Find a city or state" value={text} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && found[0]) { e.preventDefault(); onPick(found[0]); } }} />
+          <button className="plain" onClick={onClose}>Close</button>
+        </header>
+        {found.length ? (
+          <ul>
+            {found.map((c) => (
+              <li key={c.id}>
+                <button className="board" aria-current={c.id === current.id || undefined} onClick={() => onPick(c)} onPointerEnter={() => onPeek(c)}>
+                  <span className="two">
+                    {c.local && <span lang="mul" style={{ fontFamily: boardFont(c.script!) }} data-script={c.script}>{c.local}</span>}
+                    <span lang="hi" style={{ fontFamily: boardFont("devanagari") }}>{c.hi}</span>
+                  </span>
+                  <span className={c.name.length > 15 ? "en long longer" : c.name.length > 11 ? "en long" : "en"}>{c.name.toUpperCase()}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="none">No city here matches “{text}”. The forecast covers {CITIES.length} cities so far.</p>
+        )}
+      </div>
+    </dialog>
+  );
+}

@@ -1,0 +1,132 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { airColor, level } from "@/lib/aqi";
+import { byId, CITIES, type City } from "@/lib/cities";
+import { dayIndex, getCity, isoDay, NO_TWEAK, say, type CityData, type Horizon } from "@/lib/forecast";
+import type { Tweak } from "@/lib/trees";
+import { CityPicker } from "./CityPicker";
+import { DayRail } from "./DayRail";
+import { LookBack } from "./LookBack";
+import { savePicture } from "./picture";
+import { Stage, type StageHandle } from "./Stage";
+import { WeatherLab } from "./WeatherLab";
+
+type Chapter = "now" | "weather" | "past";
+
+export function Site({ start, children }: { start: CityData; children: React.ReactNode }) {
+  const [city, setCity] = useState<City>(CITIES[0]);
+  const [data, setData] = useState<CityData>(start);
+  const [day, setDay] = useState(start.aqi.length - 1);
+  const [ahead, setAhead] = useState<Horizon>(1);
+  const [tweak, setTweak] = useState<Tweak>(NO_TWEAK);
+  const [changed, setChanged] = useState<number | null>(null);
+  const [truth, setTruth] = useState(false);
+  const [chapter, setChapter] = useState<Chapter>("now");
+  const [picking, setPicking] = useState(false);
+  const stage = useRef<StageHandle>(null);
+  const last = start.aqi.length - 1;
+
+  const choose = useCallback((c: City) => {
+    setPicking(false);
+    setCity(c);
+    setChanged(null);
+    getCity(c.id).then((d) => setData(d));
+  }, []);
+
+  // a link can name the city and the day
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const c = byId(q.get("city") ?? ""), d = q.get("day");
+    if (c && c.id !== "delhi") choose(c);
+    if (d) setDay(Math.max(0, Math.min(last, dayIndex(d) || last)));
+  }, [choose, last]);
+  useEffect(() => {
+    const q = new URLSearchParams();
+    if (city.id !== "delhi") q.set("city", city.id);
+    if (day !== last) q.set("day", isoDay(day));
+    const s = q.toString();
+    history.replaceState(null, "", s ? "?" + s : location.pathname);
+  }, [city, day, last]);
+
+  // which chapter is being read decides what the globe shows
+  useEffect(() => {
+    const seen = new IntersectionObserver(
+      (xs) => xs.forEach((x) => x.isIntersecting && setChapter((x.target as HTMLElement).dataset.chapter as Chapter)),
+      { rootMargin: "-55% 0px -40% 0px" },
+    );
+    document.querySelectorAll("[data-chapter]").forEach((el) => seen.observe(el));
+    return () => seen.disconnect();
+  }, []);
+
+  const h = ahead === 0 ? 1 : ahead;
+  const mid = data.mid[h - 1][day], low = data.low[h - 1][day], high = data.high[h - 1][day];
+  const real = day + ahead <= last ? data.aqi[day + ahead] : null;
+  const today = data.aqi[day];
+  const headline = ahead === 0 ? today : mid;
+
+  const shown = useMemo(() => {
+    if (chapter === "weather") return changed ?? mid;
+    if (chapter === "past") return truth ? real ?? mid : mid;
+    return headline;
+  }, [chapter, changed, mid, truth, real, headline]);
+
+  const air = airColor(shown ?? 120);
+  useEffect(() => {
+    document.documentElement.style.setProperty("--air", air);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", air);
+  }, [air]);
+
+  const when = say.long(day + ahead);
+  const title =
+    headline === null
+      ? `No reading for ${city.name} on ${when}.`
+      : ahead === 0
+        ? `${city.name} had ${level(headline).air.toLowerCase()} on ${when}.`
+        : `${level(headline).air} expected in ${city.name} on ${when}.`;
+
+  return (
+    <>
+      <div className="show">
+        <Stage ref={stage} city={city} aqi={shown} label={`A snow globe of ${city.name} with ${city.place} inside, hazy to AQI ${shown ?? "unknown"}`} />
+        <div className="chapters">
+          <section className="chapter first" data-chapter="now" aria-live="polite">
+            <h1>{title}</h1>
+            {headline !== null && (
+              <p className="lead">
+                {ahead === 0 ? (
+                  <>The official AQI was <b>{Math.round(headline)}</b>.</>
+                ) : (
+                  <>AQI <b>{Math.round(headline)}</b>, most likely between {Math.round(low!)} and {Math.round(high!)}.{real !== null && <> It turned out to be {Math.round(real)}.</>}</>
+                )}{" "}
+                {level(headline).feel}
+              </p>
+            )}
+            <DayRail data={data} day={day} ahead={ahead} onPick={setAhead} />
+            <div className="actions">
+              <button className="board-button" onClick={() => setPicking(true)}>Change city</button>
+              <button className="plain" onClick={() => stage.current?.shake()}>Shake the globe</button>
+              <button className="plain" onClick={() => savePicture(stage.current, city, shown, ahead === 0 ? "measured" : "forecast", when)}>Save a picture</button>
+            </div>
+            <p className="note">
+              {day === last
+                ? `${say.full(last)} is the last day of readings on this site.`
+                : <>You are looking back at {say.full(day)}. <button className="link" onClick={() => setDay(last)}>Go to the latest day</button></>}
+            </p>
+          </section>
+
+          <section className="chapter" data-chapter="weather" id="weather">
+            <WeatherLab city={city} day={day} ahead={h} base={mid} tweak={tweak} onTweak={setTweak} onResult={setChanged} active={chapter === "weather"} />
+          </section>
+
+          <section className="chapter" data-chapter="past" id="past">
+            <LookBack city={city} data={data} day={day} ahead={h} onDay={setDay} onAhead={setAhead} truth={truth} onTruth={setTruth} />
+          </section>
+        </div>
+      </div>
+      {children}
+      <CityPicker open={picking} current={city} onPick={choose} onClose={() => setPicking(false)}
+        onPeek={(c) => { stage.current?.preload(c.model); void getCity(c.id); }} />
+    </>
+  );
+}

@@ -1,0 +1,56 @@
+name: Daily forecast
+
+on:
+  schedule: # the bulletin comes out just after 4 pm in India, which is 10:30 on this clock
+    - cron: "11 11 * * *" # 4:41 pm
+    - cron: "41 12 * * *" # 6:11 pm, in case it was late
+    - cron: "11 16 * * *" # 9:41 pm, the last try
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["forecaster/**", "models/**", ".github/workflows/daily.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # The results live on their own branch, so main holds only real work and the
+      # daily update never counts as a contribution.
+      - uses: actions/checkout@v7
+        with:
+          ref: data
+          path: data
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: forecaster/requirements-daily.txt
+      - run: pip install -q -r forecaster/requirements-daily.txt
+      - name: Read the bulletin and forecast
+        run: python -m forecaster.live data
+      - name: Save it on the data branch
+        id: save
+        working-directory: data
+        run: |
+          git add -A
+          git diff --cached --quiet && exit 0
+          git config user.name "Vedant Gadage"
+          git config user.email "148630880+Vedantsg23@users.noreply.github.com"
+          git commit -q -m "Forecast of $(TZ=Asia/Kolkata date '+%-d %B %Y')"
+          git push -q
+          echo "new=yes" >> "$GITHUB_OUTPUT"
+      # The site fetches new numbers by itself. This only makes sure that the first visitor of the
+      # evening gets a page that already has them. GitHub's own copies are up to five minutes old.
+      - name: Have the site make its page again
+        if: steps.save.outputs.new
+        run: |
+          sleep 320
+          for _ in 1 2; do curl -fsS -o /dev/null --max-time 60 https://smog-globe.vercel.app/ || true; sleep 15; done

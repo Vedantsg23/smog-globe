@@ -37,13 +37,20 @@ export function Site({ start, now: made, children }: { start: CityData; now: num
   const day = picked === null ? newest : Math.min(picked, last);
   const ahead = chosen ?? (picked === null ? next(day, now) : 1);
 
+  // the city asked for last. On a slow line, one asked for before it may still arrive later.
+  const wanted = useRef(CITIES[0]);
   const choose = useCallback((c: City) => {
+    wanted.current = c;
     setPicking(false);
     getCity(c.id).then(
-      (d) => { setProblem(""); setCity(c); setData(d); setChanged(null); setNow(todayIndex()); },
-      () => setProblem(`${c.name} didn't load. Check your connection and pick it again.`),
+      (d) => { if (wanted.current === c) { setProblem(""); setCity(c); setData(d); setChanged(null); setNow(todayIndex()); } },
+      () => { if (wanted.current === c) setProblem(`${c.name} didn't load. Check your connection and pick it again.`); },
     ).finally(() => setBooted(true));
   }, []);
+  const peek = (c: City) => { stage.current?.preload(c.model); void getCity(c.id); };
+  const beside = (c: City, by: number) => CITIES[(CITIES.indexOf(c) + by + CITIES.length) % CITIES.length];
+  /** To the next globe, or back, and fetch the one after it already. */
+  const step = (by: 1 | -1) => { choose(beside(wanted.current, by)); peek(beside(wanted.current, by)); };
 
   // a link can name the city and the day
   useEffect(() => {
@@ -117,6 +124,11 @@ export function Site({ start, now: made, children }: { start: CityData; now: num
         <Stage ref={stage} city={booted ? city : null} aqi={booted ? shown : null} label={`A snow globe of ${city.name} with ${city.place} inside, hazy to AQI ${shown ?? "unknown"}`} />
         <div className="chapters">
           <section className="chapter" data-chapter="now">
+            <div className="travel" role="group" aria-label="City">
+              <button aria-label={`Previous city, ${beside(city, -1).name}`} onClick={() => step(-1)}><Arrow d="M15 4.5 7.5 12l7.5 7.5" /></button>
+              <button onClick={() => setPicking(true)}>Change city</button>
+              <button aria-label={`Next city, ${beside(city, 1).name}`} onClick={() => step(1)}><Arrow d="M9 4.5 16.5 12 9 19.5" /></button>
+            </div>
             <div className="says" aria-live="polite">
               <h1>{title}</h1>
               {headline !== null && (
@@ -133,7 +145,6 @@ export function Site({ start, now: made, children }: { start: CityData; now: num
             </div>
             <DayRail data={data} day={day} ahead={ahead} onPick={setAhead} />
             <div className="actions">
-              <button className="board-button" onClick={() => setPicking(true)}>Change city</button>
               <button className="plain" onClick={() => stage.current?.shake()}>Shake the globe</button>
               <button className="plain" onClick={() => savePicture(stage.current, city, shown, ahead === 0 ? "measured" : "forecast", say.long(day + ahead))}>Save a picture</button>
             </div>
@@ -161,8 +172,11 @@ export function Site({ start, now: made, children }: { start: CityData; now: num
         </div>
       </div>
       {children}
-      <CityPicker open={picking} current={city} onPick={choose} onClose={() => setPicking(false)}
-        onPeek={(c) => { stage.current?.preload(c.model); void getCity(c.id); }} />
+      <CityPicker open={picking} current={city} onPick={choose} onClose={() => setPicking(false)} onPeek={peek} />
     </>
   );
+}
+
+function Arrow({ d }: { d: string }) {
+  return <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
 }

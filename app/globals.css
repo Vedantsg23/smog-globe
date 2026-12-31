@@ -142,6 +142,12 @@ h3 { font-size: 1.375rem; font-weight: 660; font-stretch: 92%; line-height: 1.2;
   gap: 22px;
 }
 .chapter > * { pointer-events: auto; }
+.chapter[data-chapter="now"] { display: grid; grid-template: "says says" "rail rail" "travel more" / max-content minmax(0, 1fr); align-content: center; justify-items: start; column-gap: 10px; }
+.chapter[data-chapter="now"] > * { grid-column: 1 / -1; }
+.chapter .says { grid-area: says; }
+.chapter .rail { grid-area: rail; }
+.chapter[data-chapter="now"] .travel { grid-area: travel; }
+.chapter[data-chapter="now"] .actions { grid-area: more; }
 .chapter + .chapter { padding-top: 64px; }
 
 .says { display: grid; gap: 20px; }
@@ -153,7 +159,7 @@ h3 { font-size: 1.375rem; font-weight: 660; font-stretch: 92%; line-height: 1.2;
 
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 button { font: inherit; color: inherit; cursor: pointer; }
-.plain, .board-button {
+.plain {
   min-height: 46px;
   padding: 8px 18px 6px;
   border-radius: 7px;
@@ -163,8 +169,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .plain { background: transparent; border: 1.5px solid var(--ink); }
 .plain:hover:not(:disabled) { background: var(--ink); color: #fff; }
 .plain:disabled { opacity: 0.38; cursor: default; }
-.board-button { background: var(--board); border: 0; padding-inline: 22px; box-shadow: inset 0 0 0 4px var(--board), inset 0 0 0 5.5px var(--ink); font-weight: 760; }
-.board-button:hover { background: #ffd451; box-shadow: inset 0 0 0 4px #ffd451, inset 0 0 0 5.5px var(--ink); }
+/* a station board with an arrow at each end */
+.travel { position: relative; display: grid; grid-template-columns: 46px 1fr 46px; border-radius: 7px; overflow: hidden; background: var(--board); }
+.travel::after { content: ""; position: absolute; inset: 4px; border: 1.5px solid var(--ink); border-radius: 4px; pointer-events: none; }
+.travel button { position: relative; display: grid; place-items: center; min-height: 46px; padding: 8px 14px 6px; border: 0; background: none; font-size: 1.0625rem; font-weight: 760; }
+.travel button:has(svg) { padding: 0; }
+.travel button + button::before { content: ""; position: absolute; inset: 4px auto 4px 0; width: 1.5px; background: var(--ink); }
+.travel button:hover { background: #ffd451; }
+.travel button:focus-visible { outline-offset: -9px; }
 .link { background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 0.18em; }
 
 /* the four days */
@@ -377,6 +389,9 @@ input[type="search"] { font: inherit; width: 100%; min-height: 46px; padding: 8p
   .stage .flat { inset: 46px 0 0; width: 100%; height: calc(100% - 46px); }
   .chapters { margin-top: 0; }
   .chapter { width: auto; margin-inline: var(--gutter); min-height: 0; padding: 26px 0 48px; gap: 18px; }
+  .chapter[data-chapter="now"] { grid-template: "travel" "says" "rail" "more" / minmax(0, 1fr); padding-top: 14px; }
+  .travel { width: 100%; grid-template-columns: 62px 1fr 62px; }
+  .travel button { min-height: 52px; font-size: 1.1875rem; }
   .chapter + .chapter { padding-top: 40px; }
   .chapter:last-child { padding-bottom: 72px; }
   .lead, .verdict { font-size: 1.1875rem; }
